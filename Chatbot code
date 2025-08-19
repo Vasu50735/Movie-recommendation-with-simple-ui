@@ -1,0 +1,43 @@
+import random
+
+greetings = [
+    "Hey there! Ready to chat about movies? 🎬",
+    "Hello! What kind of movies do you like? 🍿",
+    "Hi! Looking for great movie suggestions? 🎥",
+    "Hey! Ask me anything about films or recommendations!"
+]
+
+farewells = [
+    "Enjoy your movie time! 🎉",
+    "Catch you later! Don't forget the popcorn! 🍿",
+    "Bye for now! Happy watching! 🎬",
+    "See you soon—stay cinematic! 🎞️"
+]
+
+movie_facts = [
+    "Did you know? 'The Godfather' was almost directed by Elia Kazan!",
+    "Fun fact: The shortest Oscar speech lasted just 5 seconds!",
+    "Trivia: The iconic lightsaber sounds were created by fusing TV projector hum and mic feedback.",
+    "Fact: Walt Disney holds the record for most Academy Awards won by an individual.",
+    "Movie magic: In 'Inception', the hallway fight scene was filmed in a rotating corridor."
+]
+
+def chat_with_bot(user_input):
+    text = user_input.lower().strip()
+
+    if any(greet in text for greet in ['hi', 'hello', 'hey']):
+        return random.choice(greetings)
+
+    if any(bye in text for bye in ['bye', 'goodbye', 'see you']):
+        return random.choice(farewells)
+
+    if 'recommend' in text or 'movie' in text or 'film' in text:
+        return "Tell me your favorite movie to start the recommendations!"
+
+    if 'fact' in text or 'trivia' in text:
+        return random.choice(movie_facts)
+
+    if 'thank' in text:
+        return "You're welcome! Any other movie questions?"
+
+    return "I'm here to talk movies! Ask me for recommendations, facts, or say hi! 🎬"
