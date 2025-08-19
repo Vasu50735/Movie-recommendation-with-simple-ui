@@ -1,0 +1,194 @@
+import streamlit as st
+import pandas as pd
+import numpy as np
+import random
+from chatbot import chat_with_bot
+
+# Streamlit UI config
+st.set_page_config(page_title="Smooth Movie Recommender", page_icon="🎬", layout="centered")
+
+# Load data once and cache
+@st.cache_data
+def load_data():
+    movies = pd.read_csv('movies.csv')
+    ratings = pd.read_csv('ratings.csv')
+    # Precompute average ratings and add year extraction for filtering
+    movies['year'] = movies['title'].str.extract(r'\((\d{4})\)').fillna(0).astype(int)
+    avg_ratings = ratings.groupby('movieId')['rating'].mean().rename('avg_rating')
+    movies = movies.merge(avg_ratings, on='movieId', how='left')
+    return movies, ratings
+
+movies, ratings = load_data()
+
+
+
+# Custom CSS for smooth colors and fonts
+st.markdown("""
+<style>
+body {
+  background: linear-gradient(120deg, #89f7fe 0%, #66a6ff 100%);
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  color: #0a1a2a;
+}
+.stButton>button {
+  background-color: #0077b6;
+  color: white;
+  border-radius: 12px;
+  font-weight: 600;
+  padding: 8px 20px;
+}
+.stTextInput>div>input, .stSelectbox>div>div>div>input {
+  border-radius: 12px;
+  padding: 8px;
+  font-size: 16px;
+}
+</style>
+""", unsafe_allow_html=True)
+
+# Stateful session vars
+if 'step' not in st.session_state:
+    st.session_state.step = 0
+if 'fav_movie' not in st.session_state:
+    st.session_state.fav_movie = ''
+if 'genre_choice' not in st.session_state:
+    st.session_state.genre_choice = ''
+if 'year_choice' not in st.session_state:
+    st.session_state.year_choice = 'Any Year'
+if 'num_movies' not in st.session_state:
+    st.session_state.num_movies = 5
+if 'recommendations' not in st.session_state:
+    st.session_state.recommendations = []
+
+def reset_state():
+    st.session_state.step = 0
+    st.session_state.fav_movie = ''
+    st.session_state.genre_choice = ''
+    st.session_state.year_choice = 'Any Year'
+    st.session_state.num_movies = 5
+    st.session_state.recommendations = []
+
+def get_available_genres(exclude_genres=None):
+    all_genres = sorted(set(g for sub in movies['genres'].dropna().str.split('|') for g in sub))
+    if exclude_genres:
+        all_genres = [g for g in all_genres if g not in exclude_genres]
+    return all_genres
+
+def recommend_movies(fav_movie, genre_choice, year_range, n):
+    fav_movie_row = movies[movies['title'].str.lower() == fav_movie.lower()]
+    if fav_movie_row.empty:
+        return [], "Sorry, couldn't find your favorite movie."
+
+    fav_genres = set()
+    if genre_choice == 'Same as favorite movie':
+        fav_genres = set(fav_movie_row.iloc[0]['genres'].split('|'))
+    else:
+        fav_genres = set(genre_choice.split('|'))
+
+    def genre_filter(genres):
+        movie_gs = set(genres.split('|'))
+        return not fav_genres.isdisjoint(movie_gs)
+
+    filtered = movies[movies['genres'].apply(genre_filter)]
+    filtered = filtered[filtered['avg_rating'].notnull()]
+
+    if year_range != 'Any Year':
+        start, end = map(int, year_range.split('-'))
+        filtered = filtered[(filtered['year'] >= start) & (filtered['year'] <= end)]
+
+    # Exclude the favorite movie itself
+    filtered = filtered[filtered['title'].str.lower() != fav_movie.lower()]
+    filtered = filtered.sort_values('avg_rating', ascending=False).head(n)
+
+    if filtered.empty:
+        return [], "No recommendations found for your criteria."
+    else:
+        return filtered[['title', 'genres', 'avg_rating']].values.tolist(), None
+
+def main():
+    st.title("🎬 Smooth Movie Recommender")
+
+    if st.session_state.step == 0:
+        welcomes = [
+            "Welcome! Let's find your next favorite movie! 🍿",
+            "Hi there! Tell me your favorite movie to get started. 🎥",
+            "Hello! I'm your movie buddy ready to recommend films. 🎞️"
+        ]
+        st.header(random.choice(welcomes))
+        fav = st.text_input("What's your favorite movie?")
+        next_btn = st.button("Next")
+        if next_btn and fav.strip():
+            st.session_state.fav_movie = fav.strip()
+            st.session_state.step = 1
+
+    elif st.session_state.step == 1:
+        fav_movie_row = movies[movies['title'].str.lower() == st.session_state.fav_movie.lower()]
+        if fav_movie_row.empty:
+            st.error("Sorry, we couldn't find that movie. Please try another.")
+            if st.button("Back"):
+                st.session_state.step = 0
+            return
+
+        fav_genres = set(fav_movie_row.iloc[0]['genres'].split('|'))
+        all_genres = get_available_genres(exclude_genres=fav_genres)
+
+        choice = st.radio(
+            "Do you want movies based on the same genre or a different genre?",
+            ('Same as favorite movie', 'Choose different genre')
+        )
+
+        new_genre = None
+        if choice == 'Choose different genre':
+            new_genre = st.selectbox("Select a genre:", all_genres)
+
+        if st.button("Next"):
+            st.session_state.genre_choice = choice if choice == 'Same as favorite movie' else new_genre
+            st.session_state.step = 2
+
+    elif st.session_state.step == 2:
+        year = st.selectbox(
+            "Select year range for movies:",
+            ['Any Year', '2000-2005', '2006-2010', '2011-2015', '2016-2020', '2021-2025']
+        )
+        if st.button("Next"):
+            st.session_state.year_choice = year
+            st.session_state.step = 3
+
+    elif st.session_state.step == 3:
+        num = st.slider("How many movies would you like to see?", 1, 20, 5)
+        if st.button("Get Recommendations"):
+            st.session_state.num_movies = num
+            recs, err = recommend_movies(
+                st.session_state.fav_movie,
+                st.session_state.genre_choice,
+                st.session_state.year_choice,
+                st.session_state.num_movies
+            )
+            if err:
+                st.error(err)
+            else:
+                st.session_state.recommendations = recs
+                st.session_state.step = 4
+
+    elif st.session_state.step == 4:
+        st.header(f"Top {st.session_state.num_movies} Movie Recommendations")
+        for title, genres, rating in st.session_state.recommendations:
+            st.write(f"**{title}** — Genres: {genres} — Rating: {rating:.2f}")
+
+        if st.button("Need more movies?"):
+            st.session_state.step = 3
+
+        if st.button("Quit"):
+            st.session_state.step = 5
+
+    elif st.session_state.step == 5:
+        st.balloons()
+        st.header("Thank you for using the Smooth Movie Recommender! 🎉")
+        st.write("We hope you enjoy your movie nights! 🍿")
+        if st.button("Start Over"):
+            reset_state()
+
+def reset_state():
+    st.session_state.clear()
+
+if __name__ == "__main__":
+    main()
